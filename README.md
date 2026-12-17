@@ -2,7 +2,7 @@
 
 把“除基取余”与“按权展开”逐步可视化 ——《计算机与专业基础研讨》大作业演示程序。
 
-**项目组**：逢二进一　｜　**技术栈**：Python 3.8+ · Tkinter（纯标准库，零第三方依赖）
+**项目组**：逢二进一　｜　**技术栈**：Python 3.8+ · Tkinter（纯标准库，零第三方依赖）　｜　**界面**：水墨 · 竹影（UI 3.0）
 
 ## 一、项目简介
 
@@ -56,29 +56,40 @@ python main.py
 - **按权展开**：目标为十进制时自动切换“按权展开求和”模式；十六进制 ↔ 二进制等非十进制互转走“先展开为十进制、再除基取余”两阶段演示。
 - **反向校验**：结果按目标进制反算回十进制与原值比对，看板上明确标注 ✔/✘。
 - **性能优化**：步骤行图元绑定独立 tag，切换仅 `itemconfig` 局部刷新，32 位大数（30+ 步）也不卡顿。
+- **水墨 · 竹影界面（UI 3.0）**：黑（玄墨）白（宣纸）绿（黛绿）三色体系；幕后为四重远山、三层虚实竹林、雾带与淡月的山水背景；竹叶随风持续轻摆，**每执行一步转换触发一道阵风拂过竹林**，结果出现时竹叶"深呼吸"一次；窗口失焦动画自动暂停，`ui/bamboo.py` 中 `ENABLE_BAMBOO = False` 可一键降级为静态背景。
 
 ## 五、项目结构
 
 ```text
 computer-intro-project/
-├── main.py                  # 程序入口（含 --screenshot 截图模式）
+├── main.py                  # 程序入口（含 --screenshot 截图模式与水墨配色像素校验）
 ├── core/
 │   └── converter.py         # 除基取余 / 按权展开分步算法 + 输入校验 + 反向校验
 ├── ui/
-│   ├── main_window.py       # 主窗口：Header + 控制中心 + 看板三栏响应式布局、DPI 字体自适应
-│   ├── step_canvas.py       # Canvas 步骤看板：除法阶梯 / 权值行绘制与三态高亮
+│   ├── theme.py             # 水墨设计 tokens（黑白绿色板 / 字体阶梯 / 布局坐标，单一事实源）
+│   ├── bamboo.py            # 竹影动画层：竹叶摇曳 / 步进阵风 / 前景飘叶（波形为纯函数，可单测）
+│   ├── main_window.py       # 主窗口：全屏烘焙背景 + 舞台分层合成 + place 绝对定位
+│   ├── step_canvas.py       # Canvas 步骤看板：除法阶梯 / 权值行绘制与水墨三态高亮
 │   └── playback.py          # 播放引擎：帧序列、单步 / 自动播放 / 调速
-├── tests/
-│   └── test_converter.py    # 核心算法单元自测（17 个用例）
+├── assets/
+│   ├── ui-bg-base.png       # 图层A：静态山水烘焙图（宣纸 / 四重远山 / 雾 / 月 / 远中竹）
+│   └── ui-panels.png        # 图层B：半透明宣纸面板与静态文字烘焙图（RGBA）
+├── tools/
+│   └── make_assets.py       # 资产烘焙脚本（仅开发期用 Pillow，运行时零第三方依赖）
+├── tests/                   # 41 个单元自测
+│   ├── test_converter.py    # 核心算法（19 例）
+│   ├── test_theme.py        # 主题 tokens 与布局约束（12 例）
+│   └── test_bamboo.py       # 竹影波动纯函数（10 例）
 ├── docs/
-│   ├── images/ui-mockup.png # 界面高保真原型图（设计文档引用）
-│   └── screenshots/         # 运行截图（本 README 引用）
+│   ├── images/ui-mockup-v4-ink.png   # 水墨界面高保真原型（设计文档引用）
+│   ├── images/ai-logs/               # 组员 AI 对话截图存档
+│   └── screenshots/                  # 运行截图（本 README 引用）
 ├── Project_Requirements_and_Design.md   # 项目需求与设计文档
 ├── AI_Prompts_Log.md                    # AI 结对编程记录
 └── README.md
 ```
 
-自测运行：`python -m unittest discover -s tests -v`
+自测运行：`python -m unittest discover -s tests -v`（41 项）
 
 ## 六、Git 协作记录
 
