@@ -58,6 +58,7 @@ python main.py
 ### 4. 常见问题
 - **运行 `python main.py` 提示"python 不是内部或外部命令"**：说明未安装 Python，或安装时没勾选 "Add python.exe to PATH"。请到 python.org 重新安装并勾选该选项，然后重开终端。
 - **双击运行没反应**：本程序需在终端里用 `python main.py` 启动，不要双击 .py 文件。
+- **高分屏/多显示器下界面模糊或错位**:说明程序已 DPI 感知+五档原生资产自动适配，若仍模糊检查是否用了旧版本（git pull 到 v3.1）。
 
 ## 三、软件运行截图
 
