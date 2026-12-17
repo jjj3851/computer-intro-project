@@ -1,15 +1,19 @@
 # -*- coding: utf-8 -*-
-"""主窗口 · 水墨版「纸墨 · 竹影」。
+"""主窗口 · 水墨版「纸墨 · 竹影」（DPI 感知，高缩放屏原生锐利渲染）。
 
 架构：全屏舞台 Canvas 分层合成，控件 place() 绝对定位（与烘焙资产像素对齐）：
-  1. 图层A assets/ui-bg-base.png   静态山水（宣纸/四重远山/雾/月/远中竹/风痕）
-  2. BambooLayer                   近景竹矢量动画（叶摆/阵风/飘叶/呼吸）
-  3. 图层B assets/ui-panels.png    半透明宣纸面板 + Header + 全部静态文字（RGBA）
-  4. 动态 canvas 文字               看板标题/副题/进度（透明底）
-  5. place() 控件                  输入框/下拉/按钮/滑杆/日志/步骤看板
+  1. 图层A assets/ui-bg-base[@2x].png   静态山水（宣纸/四重远山/雾/月/远中竹/风痕）
+  2. BambooLayer                        近景竹矢量动画（叶摆/阵风/飘叶/呼吸）
+  3. 图层B assets/ui-panels[@2x].png    半透明宣纸面板 + Header + 全部静态文字（RGBA）
+  4. 动态 canvas 文字                    看板标题/副题/进度（透明底）
+  5. place() 控件                       输入框/下拉/按钮/滑杆/日志/步骤看板
 
-窗口固定 1250x760（与烘焙资产 1:1）；DPI 缩放由系统位图拉伸整体处理，
-截图模式下 main.py 会强制 tk scaling=96/72 保证像素对齐。
+DPI 策略：进程以 Per-Monitor 感知启动（main.py），本模块读取系统缩放系数：
+  - scale ≤ 1.05：直接用 1x 资产，窗口 1250x760；
+  - scale > 1.05：用 2x 高清母版按整数比 (zoom/subsample) 重采样到目标宽度，
+    窗口尺寸 = 重采样后资产实际尺寸，全部布局坐标 × 实际系数，
+    字体用负值像素字号 × 系数 —— 文字与矢量图元按物理分辨率渲染，无位图拉伸模糊。
+截图模式传 force_scale=1.0，回到确定性 1250x760。
 """
 
 import os
@@ -37,39 +41,75 @@ def _asset_path(rel):
 
 
 class MainWindow:
-    def __init__(self, root=None, force_scaling=None):
+    def __init__(self, root=None, force_scale=None):
         self.root = root or tk.Tk()
         self.root.title("进位制转换步骤演示器 — 水墨 · 竹影")
         self.root.configure(bg=T.PAPER)
         self.root.resizable(False, False)
-        if force_scaling:
-            self.root.tk.call("tk", "scaling", force_scaling)
+
+        # ---- 缩放系数与资产选择 ----
+        self.scale = float(force_scale) if force_scale else T.detect_scale()
+        if self.scale > 1.05:
+            n, d, self.scale = T.resample_ratio(self.scale)
+            bg_rel, panels_rel = T.ASSET_BG_2X, T.ASSET_PANELS_2X
+        else:
+            n, d = 1, 1
+            self.scale = 1.0
+            bg_rel, panels_rel = T.ASSET_BG, T.ASSET_PANELS
+        # tk scaling = 物理像素/点（ttk 内部与对话框用）
+        self.root.tk.call("tk", "scaling", self.scale * T.BASE_DPI / 72.0)
+
+        # ---- 舞台与分层资产 ----
+        self._bg_raw = tk.PhotoImage(file=_asset_path(bg_rel))
+        self._bg = self._resample(self._bg_raw, n, d)
+        self._panels_raw = tk.PhotoImage(file=_asset_path(panels_rel))
+        self._panels = self._resample(self._panels_raw, n, d)
+        self.win_w, self.win_h = self._bg.width(), self._bg.height()   # 资产实际尺寸即窗口尺寸
+        self.scale = self.win_w / float(T.WIN_W)                        # 以资产为准的实际系数
+
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
         self.root.geometry("{}x{}+{}+{}".format(
-            T.WIN_W, T.WIN_H, max(0, (sw - T.WIN_W) // 2), max(0, (sh - T.WIN_H) // 2)))
+            self.win_w, self.win_h,
+            max(0, (sw - self.win_w) // 2), max(0, (sh - self.win_h) // 2)))
 
         self.family = T.pick_family(self.root)
         self.plan = None
 
-        # ---- 舞台分层 ----
-        self.stage = tk.Canvas(self.root, width=T.WIN_W, height=T.WIN_H,
+        self.stage = tk.Canvas(self.root, width=self.win_w, height=self.win_h,
                                bg=T.PAPER, highlightthickness=0, bd=0)
         self.stage.pack(fill="both", expand=True)
-        self._bg = tk.PhotoImage(file=_asset_path(T.ASSET_BG))
         self.stage.create_image(0, 0, image=self._bg, anchor="nw")
-        self.bamboo = BambooLayer(self.stage, T.WIN_W, T.WIN_H, focus_widget=self.root)
-        self._panels = tk.PhotoImage(file=_asset_path(T.ASSET_PANELS))
+        self.bamboo = BambooLayer(self.stage, scale=self.scale, focus_widget=self.root)
         panels_item = self.stage.create_image(0, 0, image=self._panels, anchor="nw")
         self.bamboo.raise_drift_above(panels_item)     # 飘叶掠过面板之上
 
         self._setup_styles()
         self._build_widgets()
         self._wire()
+        self.bamboo.start()
+
+    # ---------------- 基础工具 ----------------
+    @staticmethod
+    def _resample(img, n, d):
+        """tk.PhotoImage 整数比重采样：先 subsample 缩小再 zoom 放大（内存友好）。"""
+        if d != 1:
+            img = img.subsample(d, d)
+        if n != 1:
+            img = img.zoom(n, n)
+        return img
+
+    def _sx(self, v):
+        return int(round(v * self.scale))
+
+    def _f(self, px):
+        """设计像素字号 → 当前缩放的 Tk 像素字体（负值=像素，渲染锐利）。"""
+        return (self.family, -max(9, self._sx(px)))
+
+    def _box(self, key):
+        x, y, w, h = T.LAYOUT[key]
+        return self._sx(x), self._sx(y), self._sx(w), self._sx(h)
 
     # ---------------- 构建 ----------------
-    def _f(self, size):
-        return T.kai(self.family, size)
-
     def _setup_styles(self):
         style = ttk.Style(self.root)
         try:
@@ -78,7 +118,8 @@ class MainWindow:
             pass
         style.configure("Ink.TCombobox", fieldbackground=T.FIELD, background=T.CARD,
                         arrowcolor=T.INK_MID, bordercolor=T.INK_LT, lightcolor=T.FIELD,
-                        darkcolor=T.FIELD, foreground=T.INK, padding=3, font=self._f(12))
+                        darkcolor=T.FIELD, foreground=T.INK,
+                        padding=max(1, self._sx(3)), font=self._f(13))
         style.map("Ink.TCombobox",
                   fieldbackground=[("readonly", T.FIELD)],
                   foreground=[("readonly", T.INK)],
@@ -86,9 +127,9 @@ class MainWindow:
         style.configure("Vertical.TScrollbar", background=T.INK_LT, troughcolor=T.WASH,
                         bordercolor=T.WASH, arrowcolor=T.INK_MID)
 
-    def _ghost_button(self, box, text, command, state="normal"):
-        x, y, w, h = box
-        btn = tk.Button(self.stage, text=text, font=self._f(12), bg=GHOST_BG, fg=T.INK,
+    def _ghost_button(self, key, text, command, state="normal"):
+        x, y, w, h = self._box(key)
+        btn = tk.Button(self.stage, text=text, font=self._f(13), bg=GHOST_BG, fg=T.INK,
                         activebackground=GHOST_ACT, activeforeground=T.INK,
                         relief="flat", bd=0, highlightthickness=1,
                         highlightbackground=T.INK_MID, highlightcolor=T.INK_MID,
@@ -98,12 +139,11 @@ class MainWindow:
         return btn
 
     def _build_widgets(self):
-        L = T.LAYOUT
         s = self.stage
-        # 输入框（烘焙框内嵌）
-        x, y, w, h = L["entry"]
+        # 输入框
+        x, y, w, h = self._box("entry")
         self.var_num = tk.StringVar(value="25")
-        self.ent_num = tk.Entry(s, textvariable=self.var_num, font=self._f(18),
+        self.ent_num = tk.Entry(s, textvariable=self.var_num, font=self._f(19),
                                 relief="flat", bd=0, bg=T.FIELD, fg=T.INK,
                                 insertbackground=T.INK, highlightthickness=1,
                                 highlightbackground=T.FIELD, highlightcolor=T.GRN)
@@ -115,57 +155,59 @@ class MainWindow:
                                     state="readonly", style="Ink.TCombobox")
         self.cb_to = ttk.Combobox(s, textvariable=self.var_to, values=BASE_LABELS,
                                   state="readonly", style="Ink.TCombobox")
-        x, y, w, h = L["combo_from"]; self.cb_from.place(x=x, y=y, width=w, height=h)
-        x, y, w, h = L["combo_to"];   self.cb_to.place(x=x, y=y, width=w, height=h)
-        # 主按钮（黛绿）
-        x, y, w, h = L["btn_load"]
-        self.btn_load = tk.Button(s, text="载 入 / 重 置", font=self._f(14), bg=T.GRN,
+        x, y, w, h = self._box("combo_from"); self.cb_from.place(x=x, y=y, width=w, height=h)
+        x, y, w, h = self._box("combo_to");   self.cb_to.place(x=x, y=y, width=w, height=h)
+        # 主按钮
+        x, y, w, h = self._box("btn_load")
+        self.btn_load = tk.Button(s, text="载 入 / 重 置", font=self._f(15), bg=T.GRN,
                                   fg=T.ON_ACC, activebackground=T.GRN_D,
                                   activeforeground=T.ON_ACC, relief="flat", bd=0,
                                   cursor="hand2", command=self.on_load)
         self.btn_load.place(x=x, y=y, width=w, height=h)
         # 幽灵次按钮
-        self.btn_step = self._ghost_button(L["btn_step"], "单步 ▶❙", self.on_step, "disabled")
-        self.btn_play = self._ghost_button(L["btn_play"], "自动播放 ▶", self.on_play_toggle, "disabled")
+        self.btn_step = self._ghost_button("btn_step", "单步 ▶❙", self.on_step, "disabled")
+        self.btn_play = self._ghost_button("btn_play", "自动播放 ▶", self.on_play_toggle, "disabled")
         # 速度滑杆
-        x, y, w, h = L["scale"]
+        x, y, w, h = self._box("scale")
         self.var_delay = tk.IntVar(value=800)
-        self.scale = tk.Scale(s, from_=2000, to=100, orient="horizontal",
-                              variable=self.var_delay, showvalue=True, bg=GHOST_BG,
-                              troughcolor="#DFE0D4", highlightthickness=0, bd=0,
-                              font=self._f(9), fg=T.INK_MID, activebackground=T.GRN,
-                              sliderrelief="flat", command=self._on_speed)
-        self.scale.place(x=x, y=y, width=w, height=h)
-        # 日志（烘焙卡片内嵌）
-        x, y, w, h = L["log"]
+        self.scale_w = tk.Scale(s, from_=2000, to=100, orient="horizontal",
+                                variable=self.var_delay, showvalue=True, bg=GHOST_BG,
+                                troughcolor="#DFE0D4", highlightthickness=0, bd=0,
+                                font=self._f(9), fg=T.INK_MID, activebackground=T.GRN,
+                                sliderrelief="flat", length=w,
+                                command=self._on_speed)
+        self.scale_w.place(x=x, y=y, width=w, height=h)
+        # 日志
+        x, y, w, h = self._box("log")
         self.txt_log = tk.Text(s, state="disabled", bg="#F5F6EE", fg=T.INK, relief="flat",
-                               bd=0, font=self._f(10), insertbackground=T.INK,
-                               highlightthickness=0, padx=8, pady=6, wrap="word")
+                               bd=0, font=self._f(11), insertbackground=T.INK,
+                               highlightthickness=0, padx=self._sx(8), pady=self._sx(6),
+                               wrap="word", spacing1=self._sx(2), spacing3=self._sx(4))
         self.txt_log.place(x=x, y=y, width=w, height=h)
         for tag, color in (("info", T.INK_LT), ("step", T.INK), ("result", T.GRN_D),
                            ("error", T.ERR), ("load", T.GRN)):
             self.txt_log.tag_configure(tag, foreground=color)
         # 步骤看板
-        x, y, w, h = L["board"]
+        x, y, w, h = self._box("board")
         inner = tk.Frame(s, bg=T.WASH)
-        self.canvas = StepCanvas(inner, self._f(13), self._f(14), self._f(10),
-                                 self._f(24), self.family)
+        self.canvas = StepCanvas(inner, self._f(14), self._f(15), self._f(11),
+                                 self._f(30), self.family, scale=self.scale)
         vsb = ttk.Scrollbar(inner, orient="vertical", command=self.canvas.yview,
                             style="Vertical.TScrollbar")
         self.canvas.configure(yscrollcommand=vsb.set)
         vsb.pack(side="right", fill="y")
         self.canvas.pack(side="left", fill="both", expand=True)
         inner.place(x=x, y=y, width=w, height=h)
-        # 动态 canvas 文字（透明底，无 Label 补丁感）
-        tx, ty = L["board_title"]
-        self.item_board_title = s.create_text(tx, ty, anchor="nw", text="",
-                                              font=self._f(15), fill=T.INK)
-        tx, ty = L["board_sub"]
-        self.item_board_sub = s.create_text(tx, ty, anchor="ne", text="",
-                                            font=self._f(11), fill=T.INK_LT)
-        tx, ty = L["progress"]
-        self.item_progress = s.create_text(tx, ty, anchor="nw", text="进度：未载入",
-                                           font=self._f(12), fill=T.INK_MID)
+        # 动态 canvas 文字
+        tx, ty = T.LAYOUT["board_title"]
+        self.item_board_title = s.create_text(self._sx(tx), self._sx(ty), anchor="nw",
+                                              text="", font=self._f(15), fill=T.INK)
+        tx, ty = T.LAYOUT["board_sub"]
+        self.item_board_sub = s.create_text(self._sx(tx), self._sx(ty), anchor="ne",
+                                            text="", font=self._f(12), fill=T.INK_LT)
+        tx, ty = T.LAYOUT["progress"]
+        self.item_progress = s.create_text(self._sx(tx), self._sx(ty), anchor="nw",
+                                           text="进度：未载入", font=self._f(12), fill=T.INK_MID)
 
     def _wire(self):
         self.playback = Playback(self.canvas, self.root, self.log,
@@ -175,7 +217,6 @@ class MainWindow:
         self.canvas.show_hint()
         self.log("程序就绪。输入数字并选择进制后点击「载入 / 重置」。", "info")
         self.log("提示：输入框内按回车可快速载入；示例 25(10)→(2)、FF(16)→(2)。", "info")
-        self.bamboo.start()
 
     # ---------------- 事件处理 ----------------
     def log(self, text, tag="step"):
@@ -205,7 +246,6 @@ class MainWindow:
         self.btn_play.config(text="重新播放 ▶")
 
     def on_load(self):
-        """载入 / 重置：解析输入 → 生成转换计划 → 复位播放状态。"""
         self.playback.stop()
         self.btn_play.config(text="自动播放 ▶")
         fb = SUPPORTED_BASES[BASE_LABELS.index(self.var_from.get())]

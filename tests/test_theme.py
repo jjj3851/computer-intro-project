@@ -64,9 +64,17 @@ class TestLayout(unittest.TestCase):
 
     def test_assets_exist(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(theme.__file__)))
-        for rel in (theme.ASSET_BG, theme.ASSET_PANELS):
+        for rel in (theme.ASSET_BG, theme.ASSET_PANELS,
+                    theme.ASSET_BG_2X, theme.ASSET_PANELS_2X):
             p = os.path.join(root, rel.replace("/", os.sep))
             self.assertTrue(os.path.exists(p), rel)
+
+    def test_resample_ratio_common_scales(self):
+        for target, want_w in ((1.5, 1875), (2.0, 2500)):
+            n, d, fr = theme.resample_ratio(target)
+            self.assertEqual(int(round(theme.WIN_W * fr)), want_w)
+        n, d, fr = theme.resample_ratio(1.25)
+        self.assertLess(abs(fr - 1.25), 0.01)
 
 
 if __name__ == "__main__":

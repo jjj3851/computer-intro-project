@@ -4,6 +4,9 @@
 层级：贴在主舞台 Canvas 上，位于静态山水底图（图层A）之上、
 半透明面板（图层B）之下；飘叶单独 tag_raise 到面板之上。
 
+DPI：全部几何按 1250x760 设计坐标存储，绘制时乘以 scale —— 高缩放屏
+下竹叶/竹竿以物理分辨率矢量渲染，锐利无模糊。
+
 性能策略：
 - 竹叶为 4 点多边形，每帧仅 itemcoords 更新顶点（约 14fps），不删除重建；
 - 窗口失焦自动暂停（<FocusOut>/<FocusIn>）；
@@ -19,10 +22,11 @@ import time
 ENABLE_BAMBOO = True
 TICK_MS = 70                 # ~14 fps
 BAMBOO = "#263226"           # 近景竹墨绿（与 theme.BAMBOO 一致）
-GUST_SPEED = 1050.0          # 阵风前沿速度 px/s
-GUST_WIDTH = 140.0           # 阵风波包宽度 px
+GUST_SPEED = 1050.0          # 阵风前沿速度 px/s（设计坐标）
+GUST_WIDTH = 140.0           # 阵风波包宽度 px（设计坐标）
 GUST_LIFE = 1.9              # 阵风存活秒数
 BREATH_LIFE = 1.8            # 结果"呼吸"秒数
+DESIGN_W, DESIGN_H = 1250, 760
 
 
 # ---------------- 纯函数（可单测） ----------------
@@ -38,8 +42,8 @@ def gust_amp(x, gust_x, width=GUST_WIDTH):
     return math.exp(-((x - gust_x) / width) ** 2)
 
 
-def drift_pos(t, seed, w=1250, h=760):
-    """前景飘叶位置：横向匀速掠过 + 纵向正弦起伏，出界循环；返回 (x, y, 姿态角)。"""
+def drift_pos(t, seed, w=DESIGN_W, h=DESIGN_H):
+    """前景飘叶位置（设计坐标）：横向匀速掠过 + 纵向正弦起伏，出界循环。"""
     rnd = random.Random(seed)
     speed = rnd.uniform(26, 52)
     y0 = rnd.uniform(60, h - 90)
@@ -64,32 +68,29 @@ def leaf_points(px, py, theta, length, width, curl=0.0):
 
 # ---------------- 动画层 ----------------
 class BambooLayer:
-    """在主舞台 Canvas 上绘制并驱动近景竹。
+    """在主舞台 Canvas 上绘制并驱动近景竹（几何为设计坐标 × scale）。"""
 
-    近景竹几何与效果图 v4 一致：左缘两竿 + 右缘一竿 + 左上横枝，
-    竿体静态、叶簇摆动、5 片飘叶循环掠过。
-    """
-
-    # (竿基x, 竿宽, 叶簇规模)
-    STALKS = ((-12, 12, 11), (52, 9, 9), (1240, 12, 11))
+    STALKS = ((-12, 12, 11), (52, 9, 9), (1240, 12, 11))   # (竿基x, 竿宽, 叶簇规模)
     DRIFT_SEEDS = (101, 202, 303, 404, 505)
 
-    def __init__(self, canvas, width=1250, height=760, focus_widget=None):
+    def __init__(self, canvas, scale=1.0, focus_widget=None):
         self.cv = canvas
-        self.w, self.h = width, height
+        self.s = float(scale)
         self.enabled = ENABLE_BAMBOO
         self._t0 = time.monotonic()
         self._job = None
         self.running = False
         self._gust_t0 = None
         self._breath_t0 = None
-        self._leaves = []      # (item_id, ax, ay, base_theta, L, width, phase)
+        self._leaves = []      # (item_id, ax, ay, base_theta, L, width, phase) 设计坐标
         self._drift = []       # (item_id, seed)
         self._build()
-        # 焦点绑到应用级（根窗口）：只有整个程序失焦才暂停，点输入框不打断动画
         fw = focus_widget or canvas
         fw.bind("<FocusOut>", lambda e: self.pause())
         fw.bind("<FocusIn>", lambda e: self.resume())
+
+    def _sx(self, v):
+        return v * self.s
 
     # ---------- 构建 ----------
     def _stalk_points(self, bx, ytop, ybot, sway=12):
@@ -108,39 +109,50 @@ class BambooLayer:
             L = rnd.uniform(lmin, lmax)
             wd = rnd.uniform(2.4, 4.2)
             phase = rnd.uniform(0, 6.28)
-            iid = self.cv.create_polygon(*leaf_points(px, py, theta, L, wd),
-                                         fill=BAMBOO, outline="", tags=("bamboo_leaf",))
+            iid = self.cv.create_polygon(
+                *leaf_points(self._sx(px), self._sx(py), theta,
+                             self._sx(L), self._sx(wd)),
+                fill=BAMBOO, outline="", tags=("bamboo_leaf",))
             self._leaves.append((iid, px, py, theta, L, wd, phase))
 
     def _build(self):
         rnd = random.Random(4242)
         wind = 0.78
-        # 三竿近景竹（竿体+竹节静态，节上枝挂叶簇）
+        s = self.s
         for bx, width, leaf_n in self.STALKS:
-            pts = self._stalk_points(bx, -40, self.h + 40)
+            pts = self._stalk_points(bx, -40, DESIGN_H + 40)
             for i in range(len(pts) - 1):
-                self.cv.create_line(*pts[i], *pts[i + 1], fill=BAMBOO,
-                                    width=max(2, int(width * (1 - i * 0.05))), tags=("bamboo_static",))
+                self.cv.create_line(self._sx(pts[i][0]), self._sx(pts[i][1]),
+                                    self._sx(pts[i + 1][0]), self._sx(pts[i + 1][1]),
+                                    fill=BAMBOO, width=max(1, int(width * (1 - i * 0.05) * s)),
+                                    tags=("bamboo_static",))
                 nx, ny = pts[i + 1]
-                self.cv.create_line(nx - width * 0.7, ny, nx + width * 0.7, ny,
-                                    fill=BAMBOO, width=2, tags=("bamboo_static",))
+                self.cv.create_line(self._sx(nx - width * 0.7), self._sx(ny),
+                                    self._sx(nx + width * 0.7), self._sx(ny),
+                                    fill=BAMBOO, width=max(1, int(2 * s)), tags=("bamboo_static",))
                 if i % 2 == 0 and i > 0:
                     side = 1 if (i + int(abs(bx))) % 2 == 0 else -1
                     ex, ey = nx + side * 30, ny - 12
-                    self.cv.create_line(nx, ny, ex, ey, fill=BAMBOO, width=1, tags=("bamboo_static",))
-                    self._add_cluster(ex, ey, max(3, leaf_n // 3), wind + (0.2 if side > 0 else 0.45),
-                                      15, 40, rnd)
+                    self.cv.create_line(self._sx(nx), self._sx(ny), self._sx(ex), self._sx(ey),
+                                        fill=BAMBOO, width=max(1, int(1 * s)), tags=("bamboo_static",))
+                    self._add_cluster(ex, ey, max(3, leaf_n // 3),
+                                      wind + (0.2 if side > 0 else 0.45), 15, 40, rnd)
             self._add_cluster(pts[1][0], pts[1][1], leaf_n, wind, 16, 46, rnd)
-            self._add_cluster(pts[0][0] + 4, pts[0][1] + 14, max(4, leaf_n // 2), wind + 0.15, 14, 36, rnd)
+            self._add_cluster(pts[0][0] + 4, pts[0][1] + 14, max(4, leaf_n // 2),
+                              wind + 0.15, 14, 36, rnd)
         # 左上横枝
-        self.cv.create_line(0, 26, 150, 66, fill=BAMBOO, width=3, tags=("bamboo_static",))
-        self.cv.create_line(150, 66, 238, 52, fill=BAMBOO, width=2, tags=("bamboo_static",))
+        self.cv.create_line(0, self._sx(26), self._sx(150), self._sx(66),
+                            fill=BAMBOO, width=max(1, int(3 * s)), tags=("bamboo_static",))
+        self.cv.create_line(self._sx(150), self._sx(66), self._sx(238), self._sx(52),
+                            fill=BAMBOO, width=max(1, int(2 * s)), tags=("bamboo_static",))
         self._add_cluster(238, 52, 7, wind, 16, 46, rnd)
-        # 前景飘叶（面板之上）
+        # 前景飘叶
         for seed in self.DRIFT_SEEDS:
-            x, y, rot = drift_pos(0, seed, self.w, self.h)
-            iid = self.cv.create_polygon(*leaf_points(x, y, rot + 0.8, 26, 3.2, 6),
-                                         fill=BAMBOO, outline="", tags=("drift_leaf",))
+            x, y, rot = drift_pos(0, seed)
+            iid = self.cv.create_polygon(
+                *leaf_points(self._sx(x), self._sx(y), rot + 0.8,
+                             self._sx(26), self._sx(3.2), self._sx(6)),
+                fill=BAMBOO, outline="", tags=("drift_leaf",))
             self._drift.append((iid, seed))
 
     def raise_drift_above(self, item_id):
@@ -150,12 +162,10 @@ class BambooLayer:
 
     # ---------- 交互事件 ----------
     def trigger_gust(self):
-        """单步/播放推进一步时：一道阵风自左向右扫过竹林。"""
         if self.enabled:
             self._gust_t0 = time.monotonic()
 
     def trigger_breath(self):
-        """结果出现时：整帘竹叶一次深呼吸式缓摆。"""
         if self.enabled:
             self._breath_t0 = time.monotonic()
 
@@ -199,16 +209,15 @@ class BambooLayer:
                 self._breath_t0 = None
             else:
                 amp_scale = 1.0 + 1.4 * math.exp(-((bt - 0.55) ** 2) / 0.22)
-        # 摇曳的竹叶
         for iid, ax, ay, base_theta, L, wd, phase in self._leaves:
             g = gust_amp(ax, gust_x)
             sway = leaf_sway(t, phase, g, amp_scale)
             theta = base_theta + sway * 0.7
-            curl = 5.0 + sway * 16.0
-            self.cv.itemconfigure(iid, state="normal")
-            self.cv.coords(iid, *leaf_points(ax, ay, theta, L, wd, curl))
-        # 飘叶
+            curl = self._sx(5.0 + sway * 16.0)
+            self.cv.coords(iid, *leaf_points(self._sx(ax), self._sx(ay), theta,
+                                             self._sx(L), self._sx(wd), curl))
         for iid, seed in self._drift:
-            x, y, rot = drift_pos(t, seed, self.w, self.h)
-            self.cv.coords(iid, *leaf_points(x, y, rot + 0.8, 26, 3.2, 6))
+            x, y, rot = drift_pos(t, seed)
+            self.cv.coords(iid, *leaf_points(self._sx(x), self._sx(y), rot + 0.8,
+                                             self._sx(26), self._sx(3.2), self._sx(6)))
         self._job = self.cv.after(TICK_MS, self._tick)

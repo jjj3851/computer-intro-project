@@ -45,8 +45,41 @@ SPACING = (4, 8, 12, 16, 24, 32)
 
 # ---------------- 窗口 ----------------
 WIN_W, WIN_H = 1250, 760
-ASSET_BG     = "assets/ui-bg-base.png"    # 图层A：静态山水
-ASSET_PANELS = "assets/ui-panels.png"     # 图层B：面板与静态文字（RGBA）
+
+
+def detect_scale():
+    """屏幕缩放系数（96dpi=1.0，144dpi=1.5）。需在 DPI 感知开启后调用才准确。"""
+    import sys
+    if sys.platform != "win32":
+        return 1.0
+    try:
+        import ctypes
+        return max(1.0, min(MAX_SCALE, ctypes.windll.user32.GetDpiForSystem() / BASE_DPI))
+    except Exception:
+        return 1.0
+
+
+def resample_ratio(scale):
+    """2x 母版 → 目标宽度的整数重采样比。
+
+    返回 (zoom 分子 n, subsample 分母 d, 实际缩放系数)。
+    tk.PhotoImage 只支持整数 zoom/subsample，故用连分数逼近，
+    实际系数以重采样结果宽度为准，布局坐标全部随实际系数换算，保证像素对齐。
+    """
+    from fractions import Fraction
+    target = int(round(WIN_W * scale))
+    frac = Fraction(target, WIN_W * 2).limit_denominator(24)
+    n, d = frac.numerator, frac.denominator
+    w = (WIN_W * 2 // d) * n
+    return n, d, w / WIN_W
+ASSET_BG        = "assets/ui-bg-base.png"      # 图层A：静态山水（1x）
+ASSET_PANELS    = "assets/ui-panels.png"       # 图层B：面板与静态文字（1x，RGBA）
+ASSET_BG_2X     = "assets/ui-bg-base@2x.png"   # 图层A 高清母版（2x，高缩放屏重采样用）
+ASSET_PANELS_2X = "assets/ui-panels@2x.png"    # 图层B 高清母版（2x）
+
+# ---------------- DPI ----------------
+BASE_DPI = 96.0          # 设计基准 DPI（资产按 96dpi 的 1250x760 设计）
+MAX_SCALE = 2.4          # 缩放系数上限保护
 
 # ---------------- 控件布局（与烘焙资产像素对齐） ----------------
 LAYOUT = {
