@@ -133,7 +133,18 @@ class TestConvert(unittest.TestCase):
         self.assertEqual(r["result"], "255")
         self.assertTrue(r["verify"])
 
+    def test_both_mode_hex_to_oct(self):
+        res = convert_with_steps("1F",16,8)
+        self.assertEqual(res["mode"], "both")
+        self.assertEqual(res["result"], "37")
+        self.assertEqual(res["verify"], True)
 
+    def test_both_mode_oct_to_hex(self):
+        res = convert_with_steps("77",8,16)
+        self.assertEqual(res["mode"], "both")
+        self.assertEqual(res["result"], "3F")
+        self.assertEqual(res["verify"], True)
+        
 if __name__ == "__main__":
     unittest.main(verbosity=2)
     
