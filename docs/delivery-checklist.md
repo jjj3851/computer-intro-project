@@ -1,9 +1,8 @@
 # 交付物自检清单
-| 材料 | 检查项 | 状态 |
+| 交付物 | 状态 | 证据 |
 | ---- | ---- | ---- |
-| 源码 | 代码可正常运行，单元测试全部通过 | |
-| 文档 | 需求与设计文档完整，格式规范 | |
-| 说明 | README 包含运行方式、依赖说明 | |
-| 日志 | AI 提示词日志截图齐全 | |
-| 分支 | 在自己的分支提交，不直接提交 main | |
-| 提交 | 提交信息清晰规范 | |
+| 仓库链接 | ✅ | 填写你的仓库地址 |
+| Project_Requirements_and_Design.md | ✅ | `./Project_Requirements_and_Design.md` |
+| AI_Prompts_Log.md | ✅ | `./AI_Prompts_Log.md` |
+| 完整源码 | ✅ | 源码目录，例如 `./ui/` |
+| README.md | ✅ | `./README.md` |
