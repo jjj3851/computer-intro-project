@@ -116,7 +116,7 @@ def render(S):
             t=i/len(pts); a=int(44*math.sin(math.pi*t))
             dwind.line([pts[i],pts[i+1]],fill=(255,255,255,a),width=max(1,m(2)))
 
-    sfx = "" if S == 1 else "@{}x".format(int(S))
+    sfx = "" if S == 1 else "@{:g}x".format(S)
     A.convert("RGB").save(os.path.join(ASSETS,"ui-bg-base{}.png".format(sfx)))
 
     # ============ 图层 B：面板与静态文字 ============
@@ -186,6 +186,6 @@ def render(S):
           os.path.getsize(os.path.join(ASSETS,"ui-panels{}.png".format(sfx))))
 
 if __name__ == "__main__":
-    scales = [float(a) for a in sys.argv[1:]] or [1, 2]
+    scales = [float(a) for a in sys.argv[1:]] or [1, 1.25, 1.5, 1.75, 2]
     for S in scales:
         render(S)

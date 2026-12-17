@@ -59,23 +59,26 @@ def detect_scale():
         return 1.0
 
 
-def resample_ratio(scale):
-    """2x 母版 → 目标宽度的整数重采样比。
 
-    返回 (zoom 分子 n, subsample 分母 d, 实际缩放系数)。
-    tk.PhotoImage 只支持整数 zoom/subsample，故用连分数逼近，
-    实际系数以重采样结果宽度为准，布局坐标全部随实际系数换算，保证像素对齐。
+ASSET_BG     = "assets/ui-bg-base.png"      # 图层A：静态山水（1x）
+ASSET_PANELS = "assets/ui-panels.png"       # 图层B：面板与静态文字（1x，RGBA）
+ASSET_SCALES = (1.0, 1.25, 1.5, 1.75, 2.0)  # 已烘焙的原生资产档位
+
+
+def asset_pair(scale):
+    """按缩放档位返回 (底图, 面板) 资产相对路径。1.0 无后缀，其余如 @1.5x。"""
+    sfx = "" if abs(scale - 1.0) < 1e-9 else "@{:g}x".format(scale)
+    return ("assets/ui-bg-base{}.png".format(sfx),
+            "assets/ui-panels{}.png".format(sfx))
+
+
+def snap_scale(scale):
+    """把检测到的缩放系数吸附到最近的已烘焙档位。
+
+    五档资产均为原生渲染，运行时**零重采样**——最近邻缩放会把烘焙文字打碎，
+    这是 v1 方案高缩放屏更模糊的根因，档位化后彻底规避。
     """
-    from fractions import Fraction
-    target = int(round(WIN_W * scale))
-    frac = Fraction(target, WIN_W * 2).limit_denominator(24)
-    n, d = frac.numerator, frac.denominator
-    w = (WIN_W * 2 // d) * n
-    return n, d, w / WIN_W
-ASSET_BG        = "assets/ui-bg-base.png"      # 图层A：静态山水（1x）
-ASSET_PANELS    = "assets/ui-panels.png"       # 图层B：面板与静态文字（1x，RGBA）
-ASSET_BG_2X     = "assets/ui-bg-base@2x.png"   # 图层A 高清母版（2x，高缩放屏重采样用）
-ASSET_PANELS_2X = "assets/ui-panels@2x.png"    # 图层B 高清母版（2x）
+    return min(ASSET_SCALES, key=lambda a: (abs(a - scale), a))
 
 # ---------------- DPI ----------------
 BASE_DPI = 96.0          # 设计基准 DPI（资产按 96dpi 的 1250x760 设计）

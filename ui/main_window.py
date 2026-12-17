@@ -47,23 +47,15 @@ class MainWindow:
         self.root.configure(bg=T.PAPER)
         self.root.resizable(False, False)
 
-        # ---- 缩放系数与资产选择 ----
-        self.scale = float(force_scale) if force_scale else T.detect_scale()
-        if self.scale > 1.05:
-            n, d, self.scale = T.resample_ratio(self.scale)
-            bg_rel, panels_rel = T.ASSET_BG_2X, T.ASSET_PANELS_2X
-        else:
-            n, d = 1, 1
-            self.scale = 1.0
-            bg_rel, panels_rel = T.ASSET_BG, T.ASSET_PANELS
+        # ---- 缩放档位与原生资产（运行时零重采样） ----
+        self.scale = float(force_scale) if force_scale else T.snap_scale(T.detect_scale())
+        bg_rel, panels_rel = T.asset_pair(self.scale)
         # tk scaling = 物理像素/点（ttk 内部与对话框用）
         self.root.tk.call("tk", "scaling", self.scale * T.BASE_DPI / 72.0)
 
-        # ---- 舞台与分层资产 ----
-        self._bg_raw = tk.PhotoImage(file=_asset_path(bg_rel))
-        self._bg = self._resample(self._bg_raw, n, d)
-        self._panels_raw = tk.PhotoImage(file=_asset_path(panels_rel))
-        self._panels = self._resample(self._panels_raw, n, d)
+        # ---- 舞台与分层资产（原生档位直载，文字锐利） ----
+        self._bg = tk.PhotoImage(file=_asset_path(bg_rel))
+        self._panels = tk.PhotoImage(file=_asset_path(panels_rel))
         self.win_w, self.win_h = self._bg.width(), self._bg.height()   # 资产实际尺寸即窗口尺寸
         self.scale = self.win_w / float(T.WIN_W)                        # 以资产为准的实际系数
 
@@ -89,15 +81,6 @@ class MainWindow:
         self.bamboo.start()
 
     # ---------------- 基础工具 ----------------
-    @staticmethod
-    def _resample(img, n, d):
-        """tk.PhotoImage 整数比重采样：先 subsample 缩小再 zoom 放大（内存友好）。"""
-        if d != 1:
-            img = img.subsample(d, d)
-        if n != 1:
-            img = img.zoom(n, n)
-        return img
-
     def _sx(self, v):
         return int(round(v * self.scale))
 

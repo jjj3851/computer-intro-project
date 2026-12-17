@@ -62,19 +62,20 @@ class TestLayout(unittest.TestCase):
                                or a[1] + a[3] <= b[1] or b[1] + b[3] <= a[1])
                 self.assertFalse(overlap, "{} 与 {} 重叠".format(keys[i], keys[j]))
 
-    def test_assets_exist(self):
+    def test_assets_exist_all_tiers(self):
         root = os.path.dirname(os.path.dirname(os.path.abspath(theme.__file__)))
-        for rel in (theme.ASSET_BG, theme.ASSET_PANELS,
-                    theme.ASSET_BG_2X, theme.ASSET_PANELS_2X):
-            p = os.path.join(root, rel.replace("/", os.sep))
-            self.assertTrue(os.path.exists(p), rel)
+        for s in theme.ASSET_SCALES:
+            for rel in theme.asset_pair(s):
+                p = os.path.join(root, rel.replace("/", os.sep))
+                self.assertTrue(os.path.exists(p), rel)
 
-    def test_resample_ratio_common_scales(self):
-        for target, want_w in ((1.5, 1875), (2.0, 2500)):
-            n, d, fr = theme.resample_ratio(target)
-            self.assertEqual(int(round(theme.WIN_W * fr)), want_w)
-        n, d, fr = theme.resample_ratio(1.25)
-        self.assertLess(abs(fr - 1.25), 0.01)
+    def test_snap_scale(self):
+        self.assertEqual(theme.snap_scale(1.0), 1.0)
+        self.assertEqual(theme.snap_scale(1.5), 1.5)
+        self.assertEqual(theme.snap_scale(1.4), 1.5)
+        self.assertEqual(theme.snap_scale(1.31), 1.25)
+        self.assertEqual(theme.snap_scale(1.9), 2.0)
+        self.assertEqual(theme.snap_scale(3.0), 2.0)      # 超上限吸附到最大档
 
 
 if __name__ == "__main__":
