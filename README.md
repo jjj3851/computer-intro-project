@@ -1,6 +1,24 @@
 # 🖥 进位制转换步骤演示器（Radix Conversion Step Demonstrator）
 
+[![Python](https://img.shields.io/badge/Python-3.8%2B-3E5F4A)](#二安装与运行指南)
+[![GUI](https://img.shields.io/badge/GUI-Tkinter%20纯标准库-586058)](#二安装与运行指南)
+[![Tests](https://img.shields.io/badge/Tests-42%20passing-brightgreen)](#五项目结构)
+[![License](https://img.shields.io/badge/License-MIT-3E5F4A)](LICENSE)
+[![Release](https://img.shields.io/badge/Release-v3.1-2E4A38)](CHANGELOG.md)
+
 把“除基取余”与“按权展开”逐步可视化 ——《计算机与专业基础研讨》大作业演示程序。
+
+## 目录
+
+- [一、项目简介](#一项目简介)
+- [二、安装与运行指南](#二安装与运行指南)
+- [三、软件运行截图](#三软件运行截图)
+- [四、主要功能说明](#四主要功能说明)
+- [五、项目结构](#五项目结构)
+- [六、Git 协作记录](#六git-协作记录)
+- [七、贡献者名单](#七贡献者名单)
+- [八、相关文档](#八相关文档)
+- [九、开源协议](#九开源协议)
 
 **项目组**：逢二进一　｜　**技术栈**：Python 3.8+ · Tkinter（纯标准库，零第三方依赖）　｜　**界面**：水墨 · 竹影（UI 3.0）
 
@@ -142,8 +160,11 @@ computer-intro-project/
 
 ## 八、相关文档
 
-- [项目需求与设计文档](Project_Requirements_and_Design.md)
-- [AI 结对编程记录（AI Prompts Log）](AI_Prompts_Log.md)
+- [项目需求与设计文档](Project_Requirements_and_Design.md)（含选题审核修订记录 v0.9~v1.3）
+- [AI 结对编程记录（AI Prompts Log）](AI_Prompts_Log.md)（5 次代表性交互 + 组员对话截图存档）
+- [团队提示词模板库（Prompt Playbook）](docs/prompts.md)
+- [更新日志（CHANGELOG）](CHANGELOG.md)
+- [开源协议（MIT LICENSE）](LICENSE)
 
 ## 九、开源协议
 
