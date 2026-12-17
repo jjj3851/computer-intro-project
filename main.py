@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""进位制转换步骤演示器 · 程序入口。
+"""进位制转换步骤演示器 · 程序入口（水墨 · 竹影版）。
 
 正常运行：
     python main.py
@@ -10,12 +10,11 @@
     python main.py --screenshot done --out docs/screenshots
 
 截图模式的可靠性设计（Windows）：
-- 进程启用 Per-Monitor DPI 感知：Tk / Win32 / ImageGrab 三方坐标系一致，
-  避免高缩放屏（125%/150%）下抓错区域；
-- 固定 tk scaling=96/72，窗口按 1250x760 物理像素渲染，布局与设计稿一致；
+- 进程启用 Per-Monitor DPI 感知：Tk / Win32 / ImageGrab 三方坐标系一致；
+- 固定 tk scaling=96/72，窗口按 1250x760 物理像素渲染，与烘焙资产像素对齐；
 - 窗口置顶（-topmost）并强制前台，避免被浏览器等窗口遮挡；
 - 用 DwmGetWindowAttribute(扩展边框) 取窗口真实矩形（含标题栏、不含阴影）；
-- 抓取后程序化校验（顶栏深蓝带 / 高亮行 / 结果横幅的像素特征），
+- 抓取后按水墨配色程序化校验（宣纸亮底+墨色标题 / 淡绿当前行 / 黛绿验印），
   不达标自动重试，最多 4 次。
 """
 
@@ -24,6 +23,11 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # 保证从任意目录可运行
+
+_PAPER_LUM_MIN = 165        # 宣纸底亮度下限
+_INK_LUM_MAX = 130          # 墨色标题亮度上限
+_GRN_LT = (232, 238, 228)   # 当前行淡绿底
+_GRN = (62, 95, 74)         # 黛绿
 
 
 # ---------------- Windows 截图辅助 ----------------
@@ -56,36 +60,40 @@ def _win_window_rect(root):
     return rect.left, rect.top, rect.right, rect.bottom
 
 
-_HEADER_RGB = (11, 61, 145)     # 0b3d91 顶栏
-_GREEN_RGB = (215, 245, 215)    # d7f5d7 当前步骤行
-_BANNER_RGB = (220, 235, 255)   # dcebff 结果横幅
-
-
 def _verify_capture(img, scenario):
-    """程序化校验截图内容，返回 (整体通过, 顶栏通过)。"""
+    """按水墨配色程序化校验截图内容，返回 (整体通过, 顶栏通过)。
+
+    截取图含窗口标题栏，内容区 = 底部 760 行，按内容偏移换算探测坐标。
+    """
     px = img.convert("RGB")
     w, h = px.size
     p = px.load()
+    off = max(0, h - 760)               # 内容区顶部偏移（标题栏高度）
+    cx = max(0, (w - 1250) // 2)        # 内容区水平偏移
 
-    def near(x, y, t, tol=42):
+    def lum(q):
+        return (q[0] + q[1] + q[2]) / 3
+
+    def near(x, y, t, tol=28):
         q = p[x, y]
         return abs(q[0] - t[0]) <= tol and abs(q[1] - t[1]) <= tol and abs(q[2] - t[2]) <= tol
 
-    def row_frac(y, t, x0=0, x1=None, step=8):
-        x1 = x1 if x1 is not None else w
-        xs = list(range(x0, x1, step))
-        if not xs:
-            return 0.0
-        return sum(1 for x in xs if near(x, y, t)) / len(xs)
-
-    header_ok = any(row_frac(y, _HEADER_RGB) > 0.6 for y in range(0, min(h, 260), 3))
+    # 顶栏：宣纸亮底 + 墨色标题字
+    bright = sum(1 for x in range(cx, cx + 1250, 6) for y in range(off + 4, off + 92, 4)
+                 if lum(p[x, y]) > _PAPER_LUM_MIN)
+    total = max(1, (1250 // 6) * (88 // 4))
+    dark = sum(1 for x in range(cx + 24, cx + 280, 2) for y in range(off + 16, off + 56, 2)
+               if lum(p[x, y]) < _INK_LUM_MAX)
+    header_ok = (bright / total > 0.72) and dark > 30
     if scenario == "main":
         return header_ok, header_ok
     if scenario == "step":
-        green_ok = any(row_frac(y, _GREEN_RGB, w // 2, w) > 0.05 for y in range(0, h, 4))
-        return header_ok and green_ok, header_ok
-    banner_ok = any(row_frac(y, _BANNER_RGB, 0, w) > 0.3 for y in range(h // 2, h, 4))
-    return header_ok and banner_ok, header_ok
+        cur = sum(1 for x in range(cx + 420, cx + 1200, 4) for y in range(off + 170, off + 640, 4)
+                  if near(x, y, _GRN_LT, 24))
+        return header_ok and cur > 220, header_ok
+    seal = sum(1 for x in range(cx + 420, cx + 1210, 3) for y in range(off + 540, off + 745, 3)
+               if near(x, y, _GRN, 45))
+    return header_ok and seal > 50, header_ok
 
 
 def run_screenshot(app, scenario, outdir):
@@ -93,7 +101,7 @@ def run_screenshot(app, scenario, outdir):
     app.on_load()
     if scenario == "step":                      # 演示中：前进一步并高亮
         app.playback.step()
-    elif scenario == "done":                    # 播放到结果横幅出现
+    elif scenario == "done":                    # 播放到结果卡出现
         while not app.playback.step():
             pass
     root = app.root
@@ -121,11 +129,11 @@ def run_screenshot(app, scenario, outdir):
             state["saved"] = (path, ok)
             root.after(200, root.destroy)
         else:
-            root.lift()                          # 再抢到前台重试
+            root.lift()                          # 再抢一次前台重试
             root.focus_force()
             root.after(800, attempt)
 
-    root.after(1500, attempt)                    # 等字体、布局与防抖重绘稳定
+    root.after(1500, attempt)                    # 等字体、布局与竹影动画稳定
     root.mainloop()
     if not state["saved"]:
         raise SystemExit("screenshot failed: " + scenario)
@@ -134,7 +142,7 @@ def run_screenshot(app, scenario, outdir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="进位制转换步骤演示器（除基取余 × 按权展开可视化）")
+    parser = argparse.ArgumentParser(description="进位制转换步骤演示器（水墨 · 竹影）")
     parser.add_argument("--screenshot", choices=["main", "step", "done"],
                         help="截图模式：装载示例并抓取窗口后自动退出")
     parser.add_argument("--out", default=os.path.join("docs", "screenshots"),

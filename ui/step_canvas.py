@@ -1,86 +1,87 @@
 # -*- coding: utf-8 -*-
-"""Canvas 步骤看板：绘制“除基取余”的除法阶梯与“按权展开”的权值行。
+"""Canvas 步骤看板 · 水墨版：除基取余"除法阶梯"与按权展开权值行。
 
-设计要点（对应 AI_Prompts_Log 交互三的人工修改）：
-- 每一行图元在绘制时记录 item id，切换步骤时仅用 itemconfig 改颜色，
-  不做 delete("all") 全量重绘，长步骤列表也不会卡顿；
-- 步骤较多时自动滚动，保证当前行始终可见；
-- 窗口尺寸变化（<Configure>）做 90ms 防抖后再全量重排。
+水墨三态：
+- 未执行：淡墨文字 + 浅描边余数圆
+- 已完成：玄墨文字 + 灰墨描边圆 + 发丝线分隔
+- 当前　：淡绿底 + 黛绿左竖条 + 加粗 + 黛绿实心圆 chip
+
+性能策略（沿用 AI_Prompts_Log 交互三验证过的经验）：
+图元绘制时记录 id，切换步骤仅 itemconfig 局部更新；全量重绘只在
+<Configure> 防抖后发生；步骤多时自动滚动保证当前行可见。
 """
 
 import tkinter as tk
 
 from core.converter import DIGITS
+from ui import theme as T
 
-ROW_H = 44            # 行高（像素）
-ROW_GAP = 10          # 行间距
-PAD_L = 24            # 左右留白
-SECTION_H = 40        # 分节标题高度
-RESULT_H = 78         # 结果横幅高度
-CHIP_W = 76           # 右侧小块（余数 / 累计和）宽度
-
-# 三种行状态的配色方案：未执行 / 已完成 / 当前
-C_PENDING = {"bg": "#eef1f4", "fg": "#9aa4af", "ol": "#e3e8ee", "chip": "#e3e8ee", "w": 1}
-C_DONE    = {"bg": "#ffffff", "fg": "#1f2933", "ol": "#c9d4de", "chip": "#dfe6ee", "w": 1}
-C_CURRENT = {"bg": "#d7f5d7", "fg": "#0b3d0b", "ol": "#2ea44f", "chip": "#ffe8b3", "w": 2}
+ROW_H = 50            # 行高
+ROW_GAP = 8           # 行距
+PAD_L = 22            # 左右留白
+SECTION_H = 40        # 分节标题高
+RESULT_H = 98         # 结果卡高
+CHIP_R = 15           # 余数圆半径
 
 
 class StepCanvas(tk.Canvas):
-    """步骤演示看板。由 MainWindow 创建，Playback 驱动 set_progress 高亮。"""
+    """步骤演示看板。MainWindow 创建，Playback 驱动 set_progress。"""
 
-    def __init__(self, master, font, font_bold, font_small, font_big):
-        super().__init__(master, bg="#f7f9fb", highlightthickness=0, bd=0)
+    # 三态样式（单一事实源在 theme，这里只引用）
+    ST_PENDING = dict(text=T.INK_LT, band="", bar="", chip_out=T.INK_LT,
+                      chip_fill=T.WASH, chip_txt=T.INK_LT)
+    ST_DONE    = dict(text=T.INK, band="", bar="", chip_out=T.INK_MID,
+                      chip_fill=T.WASH, chip_txt=T.INK)
+    ST_CURRENT = dict(text=T.INK, band=T.GRN_LT, bar=T.GRN, chip_out=T.GRN,
+                      chip_fill=T.GRN, chip_txt=T.ON_ACC)
+
+    def __init__(self, master, font, font_bold, font_small, font_big, family="KaiTi"):
+        super().__init__(master, bg=T.WASH, highlightthickness=0, bd=0)
         self._f, self._fb, self._fs, self._fbig = font, font_bold, font_small, font_big
-        self.plan = None           # converter.convert_with_steps 的返回 dict
-        self._rows = []            # [(seq, rect_id, text_id, chip_rect, chip_text, y), ...]
-        self._result_ids = []      # 结果横幅图元
-        self._content_h = 0        # 内容总高度（滚动区域）
-        self._cur_seq = -1         # 当前进度（-1 = 未开始）
+        self._fam = family
+        self.plan = None
+        self._rows = []            # [(seq, band, bar, text, chip, ctext, hair, y)]
+        self._result_ids = []
+        self._content_h = 0
+        self._cur_seq = -1
         self._resize_job = None
         self.bind("<Configure>", self._on_resize)
-        # 鼠标滚轮：进入看板区域才接管，避免和日志面板抢事件
         self.bind("<Enter>", lambda e: self.bind_all("<MouseWheel>", self._on_wheel))
         self.bind("<Leave>", lambda e: self.unbind_all("<MouseWheel>"))
 
     # ---------------- 对外接口 ----------------
     def set_plan(self, plan):
-        """载入一次新的转换计划并全量重绘。"""
         self.plan = plan
         self._cur_seq = -1
         self._redraw()
 
     def set_progress(self, seq):
-        """按播放序号更新高亮（局部刷新）。seq=-1 表示全部未执行。
-
-        行序号 < seq → 已完成；== seq → 当前；> seq → 未执行。
-        seq >= 行数时显示结果横幅。
-        """
+        """按播放序号更新三态（局部刷新）。seq=-1 全部未执行；seq>=行数 显示结果卡。"""
         if not self.plan:
             return
         self._cur_seq = seq
         for row in self._rows:
             rseq = row[0]
             if rseq < seq:
-                self._paint(row, C_DONE)
+                self._paint(row, self.ST_DONE)
             elif rseq == seq:
-                self._paint(row, C_CURRENT)
-                self._ensure_visible(row[5])
+                self._paint(row, self.ST_CURRENT)
+                self._ensure_visible(row[7])
             else:
-                self._paint(row, C_PENDING)
+                self._paint(row, self.ST_PENDING)
         show_result = seq >= len(self._rows)
         for item in self._result_ids:
-            self.itemconfig(item, state="normal" if show_result else "hidden")
+            self.itemconfigure(item, state="normal" if show_result else "hidden")
         if show_result and self._rows:
-            self.yview_moveto(1.0)          # 滚到底部展示结果横幅
+            self.yview_moveto(1.0)
 
     def show_hint(self):
-        """未载入计划时的空状态提示。"""
         self.delete("all")
         self.plan = None
         self._rows, self._result_ids = [], []
         w = max(self.winfo_width(), 480)
         h = max(self.winfo_height(), 320)
-        self.create_text(w // 2, h // 2, justify="center", fill="#8a97a5", font=self._f,
+        self.create_text(w // 2, h // 2, justify="center", fill=T.INK_LT, font=self._f,
                          text="在左侧「控制中心」输入数字并选择源 / 目标进位制，\n"
                               "点击「载入 / 重置」后开始分步演示。\n\n"
                               "示例：25（十进制）→ 二进制；FF（十六进制）→ 二进制")
@@ -92,7 +93,7 @@ class StepCanvas(tk.Canvas):
     def _on_resize(self, _evt):
         if self._resize_job:
             self.after_cancel(self._resize_job)
-        self._resize_job = self.after(90, self._redraw)   # 防抖：拖拽窗口时不做逐像素重绘
+        self._resize_job = self.after(90, self._redraw)
 
     def _redraw(self):
         if not self.plan:
@@ -102,7 +103,7 @@ class StepCanvas(tk.Canvas):
         self._rows, self._result_ids = [], []
         p = self.plan
         w = max(self.winfo_width(), 480)
-        seq, y = 0, 16
+        seq, y = 0, 14
         if p["mode"] in ("expand", "both"):
             title = "阶段一 · 按权展开：{} 进制 → 十进制".format(p["from_base"]) if p["mode"] == "both" \
                 else "按权展开：{} 进制 → 十进制".format(p["from_base"])
@@ -114,7 +115,7 @@ class StepCanvas(tk.Canvas):
                 y += ROW_H + ROW_GAP
         if p["mode"] in ("divide", "both"):
             if p["mode"] == "both":
-                y += 10
+                y += 8
             title = "阶段二 · 除基取余：十进制 → {} 进制".format(p["to_base"]) if p["mode"] == "both" \
                 else "除基取余：十进制 → {} 进制".format(p["to_base"])
             y = self._section_title(y, title)
@@ -125,57 +126,71 @@ class StepCanvas(tk.Canvas):
                 y += ROW_H + ROW_GAP
         if p["mode"] == "same":
             y = self._section_title(y, "源进位制与目标进位制相同")
-        y += 12
+        self.create_text(PAD_L + 2, y + 8, anchor="nw", font=self._fs, fill=T.INK_MID,
+                         text="▲ 余数自下而上读取，连缀成结果")
+        y += 34
         self._draw_result(y, w)
         self._content_h = y + RESULT_H + 24
         self.configure(scrollregion=(0, 0, w, self._content_h))
         self.set_progress(self._cur_seq)
 
     def _section_title(self, y, text):
-        self.create_text(PAD_L, y + 6, anchor="nw", text=text, font=self._fb, fill="#14508c")
+        self.create_rectangle(PAD_L, y + 8, PAD_L + 7, y + 15, fill=T.GRN, outline="")
+        self.create_text(PAD_L + 15, y + 5, anchor="nw", text=text, font=self._fb, fill=T.INK)
         return y + SECTION_H
 
     def _draw_row(self, seq, y, w, main_text, chip_text):
-        """绘制一行：主算式 + 右侧小块（余数 / 累计和）。初始为未执行状态。"""
         x0 = PAD_L
-        x1 = w - PAD_L - CHIP_W - 20
-        cx0, cx1 = x1 + 16, x1 + 16 + CHIP_W
-        st = C_PENDING
-        rect = self.create_rectangle(x0, y, x1, y + ROW_H, fill=st["bg"], outline=st["ol"], width=st["w"])
-        txt = self.create_text(x0 + 16, y + ROW_H // 2, anchor="w", text=main_text,
-                               font=self._f, fill=st["fg"])
-        chip = self.create_rectangle(cx0, y + 4, cx1, y + ROW_H - 4,
-                                     fill=st["chip"], outline=st["ol"], width=st["w"])
-        ctxt = self.create_text((cx0 + cx1) // 2, y + ROW_H // 2, text=chip_text,
-                                font=self._fs, fill="#1f2933")
-        self._rows.append((seq, rect, txt, chip, ctxt, y))
+        x1 = w - PAD_L - 56
+        cx = x1 + 30
+        st = self.ST_PENDING
+        band = self.create_rectangle(x0 - 8, y, x1 + 8, y + ROW_H, fill="", outline="")
+        bar = self.create_rectangle(x0 - 8, y + 8, x0 - 4, y + ROW_H - 8, fill="", outline="", state="hidden")
+        text = self.create_text(x0 + 12, y + ROW_H // 2, anchor="w", text=main_text,
+                                font=self._f, fill=st["text"])
+        chip = self.create_oval(cx - CHIP_R, y + ROW_H // 2 - CHIP_R,
+                                cx + CHIP_R, y + ROW_H // 2 + CHIP_R,
+                                fill=st["chip_fill"], outline=st["chip_out"], width=1)
+        ctext = self.create_text(cx, y + ROW_H // 2, text=chip_text, font=self._fs,
+                                 fill=st["chip_txt"])
+        hair = self.create_line(x0, y + ROW_H + ROW_GAP // 2, x1, y + ROW_H + ROW_GAP // 2,
+                                fill="#E3E4DA", width=1)
+        self._rows.append((seq, band, bar, text, chip, ctext, hair, y))
 
     def _paint(self, row, st):
-        """按状态给一行的四个图元换装（itemconfig 局部刷新，不重建图元）。"""
-        _seq, rect, txt, chip, ctxt, _y = row
-        self.itemconfig(rect, fill=st["bg"], outline=st["ol"], width=st["w"])
-        self.itemconfig(txt, fill=st["fg"], font=self._fb if st is C_CURRENT else self._f)
-        self.itemconfig(chip, fill=st["chip"], outline=st["ol"], width=st["w"])
-        self.itemconfig(ctxt, fill="#0b3d0b" if st is C_CURRENT else "#1f2933",
-                        font=self._fb if st is C_CURRENT else self._fs)
+        _seq, band, bar, text, chip, ctext, _hair, _y = row
+        self.itemconfigure(band, fill=st["band"] or "", outline="")
+        if st["bar"]:
+            self.itemconfigure(bar, fill=st["bar"], state="normal")
+        else:
+            self.itemconfigure(bar, state="hidden")
+        self.itemconfigure(text, fill=st["text"],
+                           font=self._fb if st is self.ST_CURRENT else self._f)
+        self.itemconfigure(chip, fill=st["chip_fill"], outline=st["chip_out"],
+                           width=2 if st is self.ST_CURRENT else 1)
+        self.itemconfigure(ctext, fill=st["chip_txt"],
+                           font=self._fb if st is self.ST_CURRENT else self._fs)
 
     def _draw_result(self, y, w):
-        """结果横幅：初始隐藏，播放到最后一步时显示。"""
+        """结果卡：宣纸白底细墨框 + 黛绿顶线 + 大字 + 「验」朱…黛印。初始隐藏。"""
         p = self.plan
-        x0, x1 = PAD_L, w - PAD_L
-        bg = self.create_rectangle(x0, y, x1, y + RESULT_H, fill="#dcebff",
-                                   outline="#1f6feb", width=2, state="hidden")
-        big = self.create_text(x0 + 24, y + 22, anchor="w", text=p["result_text"],
-                               font=self._fbig, fill="#0b3d91", state="hidden")
+        x0, x1 = PAD_L - 8, w - PAD_L
+        card = self.create_rectangle(x0, y, x1, y + RESULT_H, fill=T.FIELD,
+                                     outline=T.INK_MID, width=1, state="hidden")
+        top = self.create_line(x0 + 10, y + 3, x1 - 10, y + 3, fill=T.GRN, width=1, state="hidden")
+        big = self.create_text((x0 + x1) / 2, y + 34, text=p["result_text"],
+                               font=self._fbig, fill=T.INK, state="hidden")
+        seal = self.create_rectangle(x1 - 118, y + 58, x1 - 88, y + 88, fill=T.GRN,
+                                     outline="", state="hidden")
+        seal_ch = self.create_text(x1 - 103, y + 72, text="验", font=(self._fam, 15),
+                                   fill=T.ON_ACC, state="hidden")
         ok = p["verify"]
-        small = self.create_text(x0 + 24, y + 54, anchor="w",
-                                 text="校验：将结果按目标进制反向换算，与原值一致 ✔" if ok
-                                      else "校验：反向换算不一致 ✘（请反馈此 Bug）",
-                                 font=self._fs, fill="#2ea44f" if ok else "#c0392b", state="hidden")
-        self._result_ids = [bg, big, small]
+        note = self.create_text(x0 + 16, y + 73, anchor="w",
+                                text="反向换算一致 · 分毫不差" if ok else "反向换算不一致（请反馈此 Bug）",
+                                font=self._fs, fill=T.GRN_D if ok else T.ERR, state="hidden")
+        self._result_ids = [card, top, big, seal, seal_ch, note]
 
     def _ensure_visible(self, y):
-        """自动滚动，保证当前行可见（内容不超过视口时不动）。"""
         h = max(self.winfo_height(), 1)
         if self._content_h <= h:
             return
