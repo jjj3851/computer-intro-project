@@ -22,4 +22,13 @@ type 可选：
 - `refactor`：重构
 - `chore`：工程、配置、许可证等杂项
 
-示例：
+示例：test: 补充八进制前缀断言
+
+## 3. PR 流程
+新建分支开发 → push 到远程分支 → 发起 PR → 等待他人审查 → 禁止自审自合。
+
+## 4. 合并冲突处理
+1. 执行 `git pull origin main --no-rebase`
+2. 识别冲突标记：`<<<<<<< HEAD`、`=======`、`>>>>>>> 分支名`
+3. 在 VS Code 中选择 `Accept Incoming`
+4. 保存文件，依次执行 `git add`、`git commit`、`git push`
