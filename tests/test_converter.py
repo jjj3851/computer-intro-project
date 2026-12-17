@@ -133,6 +133,27 @@ class TestConvert(unittest.TestCase):
         self.assertEqual(r["result"], "255")
         self.assertTrue(r["verify"])
 
+    def test_mixed_case_hex_ff(self):
+        self.assertEqual(parse_number("fF", 16), 255)
+        r = convert_with_steps("fF", 16, 10)
+        self.assertEqual(r["mode"], "expand")
+        self.assertEqual(r["result"], "255")
+        self.assertTrue(r["verify"])
+
+    def test_binary_with_0b_prefix(self):
+        self.assertEqual(parse_number("0b11001", 2), 25)
+        r = convert_with_steps("0b11001", 2, 10)
+        self.assertEqual(r["mode"], "expand")
+        self.assertEqual(r["result"], "25")
+        self.assertTrue(r["verify"])
+
+    def test_long_number_over_32bit(self):
+        r = convert_with_steps("9876543210", 10, 16)
+        self.assertEqual(r["mode"], "divide")
+        self.assertEqual(r["result"], "24CB016EA")
+        self.assertTrue(r["verify"])
+        self.assertEqual(parse_number(r["result"], 16), 9876543210)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
