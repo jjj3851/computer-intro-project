@@ -2,7 +2,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.8%2B-3E5F4A)](#二安装与运行指南)
 [![GUI](https://img.shields.io/badge/GUI-Tkinter%20纯标准库-586058)](#二安装与运行指南)
-[![Tests](https://img.shields.io/badge/Tests-42%20passing-brightgreen)](#五项目结构)
+[![Tests](https://img.shields.io/badge/Tests-47%20passing-brightgreen)](#五项目结构)
 [![License](https://img.shields.io/badge/License-MIT-3E5F4A)](LICENSE)
 [![Release](https://img.shields.io/badge/Release-v3.1-2E4A38)](CHANGELOG.md)
 
@@ -95,16 +95,21 @@ computer-intro-project/
 │   └── ui-panels[@档x].png  # 图层B：半透明面板与静态文字（RGBA）
 ├── tools/
 │   └── make_assets.py       # 资产烘焙脚本（仅开发期用 Pillow，运行时零第三方依赖）
-├── tests/                   # 41 个单元自测
-│   ├── test_converter.py    # 核心算法（19 例）
-│   ├── test_theme.py        # 主题 tokens 与布局约束（12 例）
+├── tests/                   # 47 个单元自测
+│   ├── test_converter.py    # 核心算法与边界/两阶段用例（24 例）
+│   ├── test_theme.py        # 主题 tokens 与布局约束（13 例）
 │   └── test_bamboo.py       # 竹影波动纯函数（10 例）
 ├── docs/
 │   ├── images/ui-mockup-v4-ink.png   # 水墨界面高保真原型（设计文档引用）
 │   ├── images/ai-logs/               # 组员 AI 对话截图存档
-│   └── screenshots/                  # 运行截图（本 README 引用）
+│   ├── screenshots/                  # 运行截图（本 README 引用）
+│   ├── prompts.md                    # 团队提示词模板库
+│   └── delivery-checklist.md         # 交付物自检清单
 ├── Project_Requirements_and_Design.md   # 项目需求与设计文档
 ├── AI_Prompts_Log.md                    # AI 结对编程记录
+├── CONTRIBUTING.md                      # 协作规范（分支/提交/PR/冲突处理）
+├── CHANGELOG.md                         # 版本日志
+├── LICENSE                              # MIT 开源协议
 └── README.md
 ```
 
@@ -164,6 +169,8 @@ computer-intro-project/
 - [项目需求与设计文档](Project_Requirements_and_Design.md)（含选题审核修订记录 v0.9~v1.3）
 - [AI 结对编程记录（AI Prompts Log）](AI_Prompts_Log.md)（5 次代表性交互 + 组员对话截图存档）
 - [团队提示词模板库（Prompt Playbook）](docs/prompts.md)
+- [协作规范（CONTRIBUTING）](CONTRIBUTING.md)
+- [交付物自检清单](docs/delivery-checklist.md)
 - [更新日志（CHANGELOG）](CHANGELOG.md)
 - [开源协议（MIT LICENSE）](LICENSE)
 
