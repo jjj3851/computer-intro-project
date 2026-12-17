@@ -155,6 +155,21 @@ class TestConvert(unittest.TestCase):
         self.assertEqual(parse_number(r["result"], 16), 9876543210)
 
 
+    def test_both_mode_hex_to_oct(self):
+        # 两阶段：1F(16)=31 -> 八进制 37
+        res = convert_with_steps("1F", 16, 8)
+        self.assertEqual(res["mode"], "both")
+        self.assertEqual(res["result"], "37")
+        self.assertEqual(res["verify"], True)
+
+    def test_both_mode_oct_to_hex(self):
+        # 两阶段：77(8)=63 -> 十六进制 3F
+        res = convert_with_steps("77", 8, 16)
+        self.assertEqual(res["mode"], "both")
+        self.assertEqual(res["result"], "3F")
+        self.assertEqual(res["verify"], True)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
     
